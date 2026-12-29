@@ -82,7 +82,7 @@ class TonyAIApp(ctk.CTk):
         self.entry.bind("<Return>", lambda event: self.send_message())
         self.send_btn = ctk.CTkButton(self.input_frame, text="", image=self.ico_send, width=48, height=44, corner_radius=12, fg_color="#1f6aa5", hover_color="#144870", command=self.send_message)
         self.send_btn.pack(side="right", padx=(6, 10), pady=10)
-          def get_unique_filename(self, base_name, ext):
+    def get_unique_filename(self, base_name, ext):
         counter = 1
         while True:
             filename = f"{base_name}_{counter}.{ext}"
