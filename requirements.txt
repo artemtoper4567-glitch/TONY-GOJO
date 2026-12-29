@@ -1,0 +1,7 @@
+customtkinter
+requests
+pillow
+SpeechRecognition
+sounddevice
+numpy
+scipy
