@@ -1,9 +1,6 @@
 import customtkinter as ctk
-import requests
 import threading
-import urllib.parse
 import os
-import subprocess
 import sys
 import io
 import numpy as np
@@ -11,15 +8,12 @@ import sounddevice as sd
 from scipy.io.wavfile import write
 import speech_recognition as sr
 from PIL import Image, ImageDraw
-from io import BytesIO
+from tony_brain import run_tony_task
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
-TEXT_API = "https://" + "text.pollinations.ai/"
-MEDIA_API = "https://" + "image.pollinations.ai/prompt/"
-
-def create_vector_icon(kind, size=22, color="#FFFFFF"):
+def create_vector_icon(kind, size=20, color="#FFFFFF"):
     s = size * 4
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -47,8 +41,8 @@ def create_vector_icon(kind, size=22, color="#FFFFFF"):
 class TonyAIApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("TONY AI — Голосовой Сверхразум")
-        self.geometry("940x720")
+        self.title("TONY AI — Текст и ИИ-Агент")
+        self.geometry("960x740")
         try:
             base_path = getattr(sys, '_MEIPASS', os.path.abspath("."))
             self.iconbitmap(os.path.join(base_path, "icon.ico"))
@@ -58,37 +52,61 @@ class TonyAIApp(ctk.CTk):
         self.is_recording = False
         self.audio_frames = []
         self.sample_rate = 16000
+        self.current_model = "Тони (Текст)"
+
         self.ico_logo = create_vector_icon("logo", 26, "#3b8ed0")
         self.ico_send = create_vector_icon("send", 20, "#FFFFFF")
         self.ico_mic = create_vector_icon("mic", 20, "#FFFFFF")
         self.ico_stop = create_vector_icon("stop", 18, "#FFFFFF")
         self.ico_trash = create_vector_icon("trash", 18, "#CCCCCC")
+
         self.header_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.header_frame.pack(pady=(14, 6), padx=22, fill="x")
         self.header = ctk.CTkLabel(self.header_frame, text="  TONY AI", image=self.ico_logo, compound="left", font=("Segoe UI", 22, "bold"))
         self.header.pack(side="left")
         self.clear_btn = ctk.CTkButton(self.header_frame, text="Очистить", image=self.ico_trash, compound="left", width=115, height=34, corner_radius=10, fg_color="#2b2b2b", hover_color="#3a3a3a", font=("Segoe UI", 13), command=self.clear_memory)
         self.clear_btn.pack(side="right")
-        self.chat_box = ctk.CTkTextbox(self, width=900, height=530, corner_radius=12, font=("Segoe UI", 14), wrap="word")
+
+        self.chat_box = ctk.CTkTextbox(self, width=900, height=520, corner_radius=12, font=("Segoe UI", 14), wrap="word")
         self.chat_box.pack(pady=8, padx=22, fill="both", expand=True)
-        self.chat_box.insert("end", "Система TONY AI активна.\n• Нажми иконку микрофона для голосового ввода.\n• Начни запрос со слова «Нарисуй...» для генерации HD-изображений.\n• Начни запрос со слова «Видео...» для создания видеороликов.\n\n" + "─" * 75 + "\n\n")
+        self.chat_box.insert("end", "Система TONY AI запущена.\n• Выберите модель прямо в поле ввода: «Тони (Текст)» или «Тони (ИИ-Агент)».\n• Также доступны режимы «Тони (Фото)» и «Тони (Видео)».\n\n" + "─" * 75 + "\n\n")
         self.chat_box.configure(state="disabled")
+
         self.input_frame = ctk.CTkFrame(self, corner_radius=14)
         self.input_frame.pack(pady=(6, 16), padx=22, fill="x")
-        self.mic_btn = ctk.CTkButton(self.input_frame, text="", image=self.ico_mic, width=44, height=44, corner_radius=12, fg_color="#2b2b2b", hover_color="#3d3d3d", command=self.toggle_recording)
+        self.mic_btn = ctk.CTkButton(self.input_frame, text="", image=self.ico_mic, width=42, height=42, corner_radius=12, fg_color="#2b2b2b", hover_color="#3d3d3d", command=self.toggle_recording)
         self.mic_btn.pack(side="left", padx=(10, 6), pady=10)
-        self.entry = ctk.CTkEntry(self.input_frame, placeholder_text="Введите сообщение для Tony...", height=44, border_width=0, fg_color="transparent", font=("Segoe UI", 14))
-        self.entry.pack(side="left", fill="x", expand=True, padx=6, pady=10)
+
+        self.model_menu = ctk.CTkOptionMenu(
+            self.input_frame,
+            values=["Тони (Текст)", "Тони (ИИ-Агент)", "Тони (Фото)", "Тони (Видео)"],
+            command=self.on_model_change,
+            width=165,
+            height=42,
+            corner_radius=10,
+            fg_color="#2b2b2b",
+            button_color="#363636",
+            button_hover_color="#454545",
+            font=("Segoe UI", 13, "bold")
+        )
+        self.model_menu.set("Тони (Текст)")
+        self.model_menu.pack(side="left", padx=(0, 8), pady=10)
+
+        self.entry = ctk.CTkEntry(self.input_frame, placeholder_text="Напишите запрос для Тони (Текст)...", height=42, border_width=0, fg_color="transparent", font=("Segoe UI", 14))
+        self.entry.pack(side="left", fill="x", expand=True, padx=4, pady=10)
         self.entry.bind("<Return>", lambda event: self.send_message())
-        self.send_btn = ctk.CTkButton(self.input_frame, text="", image=self.ico_send, width=48, height=44, corner_radius=12, fg_color="#1f6aa5", hover_color="#144870", command=self.send_message)
+        self.send_btn = ctk.CTkButton(self.input_frame, text="", image=self.ico_send, width=46, height=42, corner_radius=12, fg_color="#1f6aa5", hover_color="#144870", command=self.send_message)
         self.send_btn.pack(side="right", padx=(6, 10), pady=10)
-    def get_unique_filename(self, base_name, ext):
-        counter = 1
-        while True:
-            filename = f"{base_name}_{counter}.{ext}"
-            if not os.path.exists(filename):
-                return filename
-            counter += 1
+
+    def on_model_change(self, choice):
+        self.current_model = choice
+        hints = {
+            "Тони (Текст)": "Напишите любой вопрос или задачу для Тони (Текст)...",
+            "Тони (ИИ-Агент)": "Опишите программу, сайт или файл для Тони (ИИ-Агент)...",
+            "Тони (Фото)": "Опишите картинку, которую нужно сгенерировать...",
+            "Тони (Видео)": "Опишите сцену для создания видеоролика..."
+        }
+        self.entry.configure(placeholder_text=hints.get(choice, "Введите сообщение..."))
 
     def clear_memory(self):
         self.chat_history = []
@@ -102,17 +120,6 @@ class TonyAIApp(ctk.CTk):
         self.chat_box.insert("end", f"[{sender}]\n{text}\n\n{'─' * 75}\n\n")
         self.chat_box.see("end")
         self.chat_box.configure(state="disabled")
-
-    def open_file(self, filepath):
-        try:
-            if sys.platform.startswith('win'):
-                os.startfile(filepath)
-            elif sys.platform.startswith('darwin'):
-                subprocess.call(('open', filepath))
-            else:
-                subprocess.call(('xdg-open', filepath))
-        except Exception:
-            pass
 
     def toggle_recording(self):
         if not self.is_recording:
@@ -163,86 +170,26 @@ class TonyAIApp(ctk.CTk):
         self.reset_mic_ui(text)
         self.send_message()
 
-    def translate_prompt_to_en(self, russian_prompt):
-        try:
-            payload = {
-                "messages": [
-                    {"role": "system", "content": "Translate the user's image or video description into a detailed English prompt for AI generation. Output ONLY the English prompt."},
-                    {"role": "user", "content": russian_prompt}
-                ],
-                "model": "openai"
-            }
-            res = requests.post(TEXT_API, json=payload, timeout=25)
-            if res.status_code == 200 and res.text.strip():
-                return res.text.strip()
-        except Exception:
-            pass
-        return russian_prompt
-
     def send_message(self):
         user_text = self.entry.get().strip()
         if not user_text or user_text.startswith("Запись голоса..."):
             return
         self.entry.delete(0, "end")
-        self.append_text("ВЫ", user_text)
+        self.append_text(f"ВЫ • {self.current_model}", user_text)
         self.send_btn.configure(state="disabled", image=self.ico_stop, fg_color="#444444")
         self.mic_btn.configure(state="disabled")
-        threading.Thread(target=self.process_ai, args=(user_text,), daemon=True).start()
+        self.model_menu.configure(state="disabled")
+        threading.Thread(target=self.worker, args=(user_text, self.current_model), daemon=True).start()
 
-    def process_ai(self, prompt):
-        lower_prompt = prompt.lower()
+    def worker(self, prompt, model_choice):
         try:
-            if lower_prompt.startswith(("видео", "сделай видео", "сгенерируй видео", "создай видео", "video")):
-                self.after(0, self.append_text, "TONY • VIDEO CORE", "Обработка сцены и рендер видео (30–60 сек)...")
-                en_prompt = self.translate_prompt_to_en(prompt)
-                encoded_prompt = urllib.parse.quote(en_prompt)
-                video_saved = False
-                for model_name in ["wan", "seedance"]:
-                    vid_url = f"{MEDIA_API}{encoded_prompt}?model={model_name}&width=1280&height=720&nologo=true"
-                    response = requests.get(vid_url, timeout=120)
-                    content_type = response.headers.get("Content-Type", "")
-                    if response.status_code == 200 and ("video" in content_type or len(response.content) > 100000):
-                        filename = self.get_unique_filename("tony_video", "mp4")
-                        with open(filename, "wb") as f:
-                            f.write(response.content)
-                        self.after(0, self.append_text, "TONY • VIDEO", f"Видео готово ({model_name.upper()}) и сохранено как '{filename}'.")
-                        self.open_file(filename)
-                        video_saved = True
-                        break
-                if not video_saved:
-                    self.after(0, self.append_text, "TONY", "Видео-серверы временно перегружены. Повторите запрос через минуту.")
-            elif lower_prompt.startswith(("нарисуй", "сгенерируй картинку", "изображение", "фото", "draw", "создай картинку")):
-                en_prompt = self.translate_prompt_to_en(prompt)
-                encoded_prompt = urllib.parse.quote(en_prompt)
-                img_url = f"{MEDIA_API}{encoded_prompt}?model=flux&width=1024&height=1024&nologo=true"
-                response = requests.get(img_url, timeout=60)
-                if response.status_code == 200:
-                    img = Image.open(BytesIO(response.content))
-                    filename = self.get_unique_filename("tony_art", "png")
-                    img.save(filename)
-                    self.after(0, self.append_text, "TONY • VISION", f"Изображение готово и сохранено как '{filename}'.")
-                    self.open_file(filename)
-                else:
-                    self.after(0, self.append_text, "TONY", "Не удалось сгенерировать изображение.")
-            else:
-                recent_history = self.chat_history[-6:]
-                messages_expert = [{"role": "system", "content": "Ты — аналитическое ядро ИИ по имени Тони. Дай точный и глубокий разбор задачи."}] + recent_history + [{"role": "user", "content": prompt}]
-                res_expert = requests.post(TEXT_API, json={"messages": messages_expert, "model": "openai"}, timeout=55)
-                res1 = res_expert.text.strip()
-                messages_master = [
-                    {"role": "system", "content": "Тебя зовут Тони (Tony). Ты — единый дружелюбный и сверхмощный ИИ. Улучши и дополни ответ своего внутреннего эксперта, дав пользователю идеальный ответ от имени Тони."},
-                    {"role": "user", "content": f"Запрос: {prompt}\n\nЧерновик эксперта:\n{res1}"}
-                ]
-                res_master = requests.post(TEXT_API, json={"messages": messages_master, "model": "deepseek"}, timeout=55)
-                final_answer = res_master.text.strip() if res_master.status_code == 200 and res_master.text.strip() else res1
-                self.chat_history.append({"role": "user", "content": prompt})
-                self.chat_history.append({"role": "assistant", "content": final_answer})
-                self.after(0, self.append_text, "TONY", final_answer)
+            run_tony_task(prompt, model_choice, self.chat_history, lambda s, t: self.after(0, self.append_text, s, t))
         except Exception as e:
-            self.after(0, self.append_text, "ОШИБКА СВЯЗИ", f"Сбой соединения или таймаут сервера.\nДетали: {e}")
+            self.after(0, self.append_text, "ОШИБКА СВЯЗИ", f"Сбой соединения.\nДетали: {e}")
         finally:
             self.after(0, lambda: self.send_btn.configure(state="normal", image=self.ico_send, fg_color="#1f6aa5"))
             self.after(0, lambda: self.mic_btn.configure(state="normal"))
+            self.after(0, lambda: self.model_menu.configure(state="normal"))
 
 if __name__ == "__main__":
     app = TonyAIApp()
