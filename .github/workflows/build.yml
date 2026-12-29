@@ -30,7 +30,7 @@ jobs:
 
     - name: Сборка TonyAI.exe с иконкой
       run: |
-        pyinstaller --noconsole --onefile --icon="icon.ico" --add-data "icon.ico;." --name "TonyAI" main.py
+        pyinstaller --noconsole --onefile --paths=. --hidden-import=tony_brain --icon="icon.ico" --add-data "icon.ico;." --name "TonyAI" main.py
 
     - name: Загрузка готового EXE
       uses: actions/upload-artifact@v4
