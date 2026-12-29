@@ -20,9 +20,10 @@ def get_unique_filename(base_name, ext):
         counter += 1
 
 def clean_math_text(text):
-    text = text.replace("\$", "").replace("", "").replace("", "").replace("\\[", "").replace("\\]", "")
-    text = re.sub(r\('\frac\{([^}]+)\}\{([^}]+)\}',\) r'(\1/\2)', text)
+    text = text.replace("$", "").replace("\\(", "").replace("\\)", "").replace("\\[", "").replace("\\]", "")
+    text = re.sub(r'\\frac\{([^}]+)\}\{([^}]+)\}', r'(\1/\2)', text)
     return text
+
 
 def open_file(filepath):
     try:
